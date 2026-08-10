@@ -103,16 +103,10 @@ function migrationState() {
   return createEmptyState();
 }
 
-function token() {
-  return sessionStorage.getItem('hours:api-token') || '';
-}
-
 async function apiRequest(path, options = {}) {
   const headers = new Headers(options.headers || {});
-  const accessToken = token();
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  return fetch(path, { ...options, headers });
+  return fetch(path, { ...options, headers, credentials: 'same-origin' });
 }
 
 async function responseJson(response) {
@@ -136,16 +130,26 @@ export function useServerState() {
   const saveQueueRef = React.useRef(Promise.resolve());
   const loadGenerationRef = React.useRef(0);
 
-  const load = React.useCallback(async (candidateToken) => {
+  const load = React.useCallback(async () => {
     const generation = loadGenerationRef.current + 1;
     loadGenerationRef.current = generation;
-    if (candidateToken != null) {
-      if (candidateToken) sessionStorage.setItem('hours:api-token', candidateToken);
-      else sessionStorage.removeItem('hours:api-token');
-    }
     setConnection((current) => ({ ...current, status: 'loading', sync: 'loading', error: '' }));
 
     try {
+      sessionStorage.removeItem('hours:api-token');
+      const authResponse = await apiRequest('/api/auth/status');
+      if (!authResponse.ok) throw new Error('Hours could not check this account.');
+      const auth = await responseJson(authResponse);
+      if (generation !== loadGenerationRef.current) return;
+      if (auth.setupRequired) {
+        setConnection({ status: 'setup', sync: 'idle', error: '', meta: null });
+        return;
+      }
+      if (!auth.authenticated) {
+        setConnection({ status: 'auth', sync: 'idle', error: '', meta: null });
+        return;
+      }
+
       const stateResponse = await apiRequest('/api/state');
       if (generation !== loadGenerationRef.current) return;
       if (stateResponse.status === 401) {
@@ -165,6 +169,9 @@ export function useServerState() {
         record = { state: initial, revision: created.revision, updatedAt: created.updatedAt };
       } else if (stateResponse.ok) {
         record = await responseJson(stateResponse);
+      } else if (stateResponse.status === 428) {
+        setConnection({ status: 'setup', sync: 'idle', error: '', meta: null });
+        return;
       } else {
         const problem = await responseJson(stateResponse);
         throw new Error(problem.message || 'Hours could not load the SQLite database.');
@@ -258,9 +265,52 @@ export function useServerState() {
     return () => window.clearTimeout(timer);
   }, [connection.status, data]);
 
-  const connect = React.useCallback((accessToken) => load(accessToken.trim()), [load]);
+  const connect = React.useCallback(async ({ mode, username, password }) => {
+    const status = mode === 'setup' ? 'setup' : 'auth';
+    setConnection((current) => ({ ...current, status: 'loading', error: '' }));
+    try {
+      const response = await apiRequest(`/api/auth/${mode === 'setup' ? 'setup' : 'login'}`, {
+        method: 'POST',
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      const result = await responseJson(response);
+      if (!response.ok) {
+        setConnection({ status: response.status === 428 ? 'setup' : status, sync: 'idle', error: result.message || 'Hours could not sign in.', meta: null });
+        return { ok: false, message: result.message || 'Hours could not sign in.' };
+      }
+      await load();
+      return { ok: true };
+    } catch (error) {
+      const message = error.message || 'Hours could not reach its server.';
+      setConnection({ status, sync: 'idle', error: message, meta: null });
+      return { ok: false, message };
+    }
+  }, [load]);
   const retry = React.useCallback(() => load(), [load]);
-  const signOut = React.useCallback(() => load(''), [load]);
+  const signOut = React.useCallback(async () => {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } finally {
+      loadGenerationRef.current += 1;
+      revisionRef.current = 0;
+      lastSavedRef.current = '';
+      setData(createEmptyState());
+      setConnection({ status: 'auth', sync: 'idle', error: '', meta: null });
+    }
+  }, []);
+  const changePassword = React.useCallback(async ({ currentPassword, nextPassword }) => {
+    try {
+      const response = await apiRequest('/api/auth/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, nextPassword }),
+      });
+      const result = await responseJson(response);
+      if (!response.ok) return { ok: false, message: result.message || 'Hours could not update the password.' };
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message || 'Hours could not reach its server.' };
+    }
+  }, []);
 
   return {
     data,
@@ -269,5 +319,6 @@ export function useServerState() {
     connect,
     retry,
     signOut,
+    changePassword,
   };
 }

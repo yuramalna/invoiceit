@@ -3,9 +3,11 @@ import { createEmptyState } from './data.js';
 import ConnectionScreen from './ConnectionScreen.jsx';
 import {
   ClientDialog,
+  DeleteClientDialog,
   DeleteInvoiceDialog,
   EntryDialog,
   InvoiceDialog,
+  PasswordDialog,
   ResetDialog,
 } from './dialogs.jsx';
 import { useServerState } from './persistence.js';
@@ -154,6 +156,7 @@ export default function App() {
     connect,
     retry,
     signOut,
+    changePassword,
   } = useServerState();
   const [view, setView] = React.useState(initialView);
   const clients = data.clients;
@@ -319,6 +322,34 @@ export default function App() {
       : [...current, client]);
     setDialog(null);
     flash(`Client saved · ${client.name}`);
+  };
+
+  const deleteClient = (client) => {
+    const linkedEntries = entries.filter((entry) => entry.clientId === client.id);
+    const linkedInvoices = invoices.filter((invoice) => invoice.clientId === client.id);
+    if (linkedEntries.length || linkedInvoices.length) {
+      flash(`Keep ${client.name} · historical records still use it`);
+      return;
+    }
+    setClients((current) => current.filter((item) => item.id !== client.id));
+    setDialog(null);
+    flash(
+      `Client deleted · ${client.name}`,
+      'Undo',
+      () => {
+        setClients((current) => [...current, client]);
+        setToast(null);
+      },
+    );
+  };
+
+  const updateAccountPassword = async (credentials) => {
+    const result = await changePassword(credentials);
+    if (result.ok) {
+      setDialog(null);
+      flash('Password updated');
+    }
+    return result;
   };
 
   const createInvoice = ({
@@ -573,6 +604,7 @@ export default function App() {
               entries={entries}
               onAdd={() => setDialog({ type: 'client', client: null })}
               onEdit={(client) => setDialog({ type: 'client', client })}
+              onDelete={(client) => setDialog({ type: 'delete-client', client })}
             />
           ) : null}
           {view === 'invoices' ? (
@@ -595,6 +627,7 @@ export default function App() {
               connection={connection}
               onRetry={retry}
               onSignOut={signOut}
+              onChangePassword={() => setDialog({ type: 'password' })}
               onReset={() => setDialog({ type: 'reset' })}
             />
           ) : null}
@@ -624,6 +657,7 @@ export default function App() {
         <ClientDialog
           client={dialog.client}
           clients={clients}
+          entries={entries}
           defaultCurrency={settings.currency}
           defaultRate={settings.defaultRate ?? 100}
           onClose={() => setDialog(null)}
@@ -647,6 +681,21 @@ export default function App() {
           entryCount={dialog.invoice.entryIds?.length || 0}
           onClose={() => setDialog(null)}
           onConfirm={() => deleteInvoice(dialog.invoice)}
+        />
+      ) : null}
+      {dialog?.type === 'delete-client' ? (
+        <DeleteClientDialog
+          client={dialog.client}
+          entryCount={entries.filter((entry) => entry.clientId === dialog.client.id).length}
+          invoiceCount={invoices.filter((invoice) => invoice.clientId === dialog.client.id).length}
+          onClose={() => setDialog(null)}
+          onConfirm={() => deleteClient(dialog.client)}
+        />
+      ) : null}
+      {dialog?.type === 'password' ? (
+        <PasswordDialog
+          onClose={() => setDialog(null)}
+          onSave={updateAccountPassword}
         />
       ) : null}
       {dialog?.type === 'reset' ? <ResetDialog onClose={() => setDialog(null)} onConfirm={resetData} /> : null}

@@ -6,12 +6,12 @@ A private work ledger for people with several part-time client engagements. Hour
 
 - Start, stop, and resume a timer against a client project
 - Add, edit, search, filter, export, and remove time entries
-- Manage clients with multiple projects, rates, budgets, currencies, and payment terms
+- Create, edit, and safely delete clients and projects with historical-record guards
 - Create invoice drafts from selected unbilled entries
 - Mark invoices as sent or paid and print them to PDF
 - Review weekly, monthly, and per-client reporting
 - Persist all application changes in a revisioned SQLite database
-- Protect API access with a bearer token
+- Protect the ledger with a self-hosted username and password
 - Adapt the full workflow to desktop, tablet, and mobile layouts
 
 ## Run locally
@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:4173](http://localhost:4173). Local development runs without an access token and stores its database at `.data/hours.sqlite`.
+Open [http://localhost:4173](http://localhost:4173). On first use, create the single account for this self-hosted instance. Local development stores its database at `.data/hours.sqlite`.
 
 Create a production build with:
 
@@ -34,11 +34,10 @@ npm run preview
 
 ```bash
 cp .env.example .env
-# Replace the example token in .env, then:
 docker compose up --build
 ```
 
-Open [http://localhost:8080](http://localhost:8080) and enter the token from `.env`. The container includes a `/health` endpoint for service checks.
+Open [http://localhost:8080](http://localhost:8080) and create the instance username and password. Later visits use the normal sign-in screen. The container includes a `/health` endpoint for service checks.
 
 Docker writes SQLite data to the named `hours-data` volume mounted at `/data`. Rebuilding or replacing the container does not remove the ledger.
 
@@ -51,10 +50,14 @@ The server stores one versioned application document in SQLite and uses optimist
 - `POST /api/entries` adds one time entry idempotently for the future macOS tracker
 - `GET /api/export` downloads a complete JSON backup
 - `GET /api/meta` reports storage and synchronization metadata
+- `GET /api/auth/status` reports whether first-run setup or sign-in is required
+- `POST /api/auth/setup` creates the single instance account
+- `POST /api/auth/login` and `POST /api/auth/logout` manage the signed-in session
+- `POST /api/auth/password` changes the password and signs out other sessions
 
-When `HOURS_API_TOKEN` is configured, all `/api/*` endpoints require `Authorization: Bearer <token>`. The health endpoint remains unauthenticated for container monitoring.
+The server stores only a salted `scrypt` password hash. Successful login creates an `HttpOnly`, `SameSite=Lax` session cookie; sessions expire after 30 days by default. Set `HOURS_SESSION_DAYS` to a value from 1 to 365 to change that duration. The health endpoint remains unauthenticated for container monitoring.
 
-On the first server connection, Hours imports existing `hours:v1:*` browser data if present; otherwise it initializes an empty workspace.
+Authentication uses separate SQLite tables from the revisioned `app_state` ledger. Upgrading an existing installation therefore preserves all clients, projects, entries, reports, settings, and invoices. On a completely new server, Hours imports existing `hours:v1:*` browser data if present; otherwise it initializes an empty workspace after account setup.
 
 ## Design system
 

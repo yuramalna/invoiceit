@@ -4,7 +4,7 @@ services:
     container_name: hours
     restart: unless-stopped
     environment:
-      HOURS_API_TOKEN: ${HOURS_API_TOKEN:?Set HOURS_API_TOKEN in .env}
+      HOURS_SESSION_DAYS: ${HOURS_SESSION_DAYS:-30}
     ports:
       - "8080:4174"
     volumes:

@@ -59,6 +59,11 @@ body {
   color: var(--text-muted);
 }
 
+.connection-panel .hrs-field,
+.connection-panel .hrs-input {
+  width: 100%;
+}
+
 .connection-status {
   display: flex;
   align-items: center;
@@ -624,6 +629,12 @@ textarea {
 }
 
 .row-actions {
+  gap: 2px;
+}
+
+.client-actions {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
 }
 
@@ -1647,6 +1658,27 @@ textarea {
   border-radius: var(--radius-md);
 }
 
+.delete-usage {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.delete-usage ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-8);
+  color: var(--ink-700);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: var(--surface-sunken);
+  border-top: 1px solid var(--line-rule);
+  border-bottom: 1px solid var(--line-rule);
+}
+
 .hrs-dialog {
   display: flex;
   max-height: calc(100% - (var(--space-8) * 2));
@@ -1747,6 +1779,23 @@ textarea {
   color: var(--text-muted);
   font-size: 12px;
   font-weight: var(--weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-row__actions {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.project-row__actions small {
+  max-width: 190px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

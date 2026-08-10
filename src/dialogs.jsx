@@ -198,7 +198,7 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
   );
 }
 
-export function ClientDialog({ client, clients, defaultCurrency, defaultRate, onClose, onSave }) {
+export function ClientDialog({ client, clients, entries = [], defaultCurrency, defaultRate, onClose, onSave }) {
   const color = client?.color || `var(--client-${(clients.length % 6) + 1})`;
   const parsedDefaultRate = Number(defaultRate);
   const initialRate = Number.isFinite(parsedDefaultRate) ? Math.max(0, parsedDefaultRate) : 100;
@@ -326,58 +326,73 @@ export function ClientDialog({ client, clients, defaultCurrency, defaultRate, on
           </Button>
         </div>
         {form.projects.map((project, index) => (
-          <section
-            className="project-row"
-            key={project.id}
-            ref={(node) => {
-              if (node) projectRows.current.set(project.id, node);
-              else projectRows.current.delete(project.id);
-            }}
-          >
-            <header className="project-row__head">
-              <span className="project-row__title">
-                Project {index + 1}
-                {project.name.trim() ? <strong>{project.name}</strong> : null}
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon="Trash2"
-                aria-label={`Remove ${project.name || `project ${index + 1}`}`}
-                disabled={form.projects.length === 1}
-                onClick={() => update('projects', form.projects.filter((item) => item.id !== project.id))}
+          (() => {
+            const linkedEntryCount = entries.filter((entry) => (
+              entry.clientId === form.id && entry.projectId === project.id
+            )).length;
+            const removalBlocked = form.projects.length === 1 || linkedEntryCount > 0;
+            const removalLabel = linkedEntryCount
+              ? `${linkedEntryCount} ${linkedEntryCount === 1 ? 'entry uses' : 'entries use'} this project`
+              : form.projects.length === 1 ? 'A client needs at least one project' : '';
+            return (
+              <section
+                className="project-row"
+                key={project.id}
+                ref={(node) => {
+                  if (node) projectRows.current.set(project.id, node);
+                  else projectRows.current.delete(project.id);
+                }}
               >
-                Remove
-              </Button>
-            </header>
-            <div className="project-row__fields">
-              <Field label="Project name">
-                <Input value={project.name} placeholder="e.g. Website redesign" onChange={(event) => updateProject(project.id, 'name', event.target.value)} />
-              </Field>
-              <Field label="Hourly rate">
-                <Input
-                  numeric
-                  prefix={currencySymbol(form.currency)}
-                  align="right"
-                  value={project.rate}
-                  onChange={(event) => updateProject(project.id, 'rate', event.target.value)}
-                />
-              </Field>
-              <Field
-                label="Monthly hour limit"
-                optional
-              >
-                <Input
-                  numeric
-                  suffix="h"
-                  align="right"
-                  value={project.budget || ''}
-                  placeholder="No limit"
-                  onChange={(event) => updateProject(project.id, 'budget', event.target.value)}
-                />
-              </Field>
-            </div>
-          </section>
+                <header className="project-row__head">
+                  <span className="project-row__title">
+                    Project {index + 1}
+                    {project.name.trim() ? <strong>{project.name}</strong> : null}
+                  </span>
+                  <span className="project-row__actions">
+                    {removalLabel ? <small>{removalLabel}</small> : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="Trash2"
+                      aria-label={`Remove ${project.name || `project ${index + 1}`}`}
+                      disabled={removalBlocked}
+                      title={removalLabel || `Remove ${project.name || `project ${index + 1}`}`}
+                      onClick={() => update('projects', form.projects.filter((item) => item.id !== project.id))}
+                    >
+                      Remove
+                    </Button>
+                  </span>
+                </header>
+                <div className="project-row__fields">
+                  <Field label="Project name">
+                    <Input value={project.name} placeholder="e.g. Website redesign" onChange={(event) => updateProject(project.id, 'name', event.target.value)} />
+                  </Field>
+                  <Field label="Hourly rate">
+                    <Input
+                      numeric
+                      prefix={currencySymbol(form.currency)}
+                      align="right"
+                      value={project.rate}
+                      onChange={(event) => updateProject(project.id, 'rate', event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Monthly hour limit"
+                    optional
+                  >
+                    <Input
+                      numeric
+                      suffix="h"
+                      align="right"
+                      value={project.budget || ''}
+                      placeholder="No limit"
+                      onChange={(event) => updateProject(project.id, 'budget', event.target.value)}
+                    />
+                  </Field>
+                </div>
+              </section>
+            );
+          })()
         ))}
       </div>
     </Dialog>
@@ -799,6 +814,115 @@ export function DeleteInvoiceDialog({ invoice, entryCount, onClose, onConfirm })
           ? `${entryCount} ${entryCount === 1 ? 'time entry' : 'time entries'} will return to Unbilled so you can invoice them again.`
           : 'This invoice has no linked time entries.'}
       </p>
+    </Dialog>
+  );
+}
+
+export function DeleteClientDialog({ client, entryCount, invoiceCount, onClose, onConfirm }) {
+  const blocked = entryCount > 0 || invoiceCount > 0;
+  return (
+    <Dialog
+      title={blocked ? `Keep ${client.name}` : `Delete ${client.name}?`}
+      subtitle={blocked ? 'Historical records still use this client' : 'Remove this client and its projects'}
+      onClose={onClose}
+      footer={blocked ? (
+        <Button size="sm" onClick={onClose}>Close</Button>
+      ) : (
+        <>
+          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button variant="danger" size="sm" icon="Trash2" onClick={onConfirm}>Delete client</Button>
+        </>
+      )}
+    >
+      {blocked ? (
+        <div className="delete-usage">
+          <p>Deleting this client would leave historical work without its client or project.</p>
+          <ul>
+            {entryCount ? <li>{entryCount} linked {entryCount === 1 ? 'entry' : 'entries'}</li> : null}
+            {invoiceCount ? <li>{invoiceCount} linked {invoiceCount === 1 ? 'invoice' : 'invoices'}</li> : null}
+          </ul>
+          <p>Remove those records first, then return here to delete the client.</p>
+        </div>
+      ) : (
+        <p>This removes the client and {client.projects.length} {client.projects.length === 1 ? 'project' : 'projects'}. This action can be undone immediately.</p>
+      )}
+    </Dialog>
+  );
+}
+
+export function PasswordDialog({ onClose, onSave }) {
+  const [currentPassword, setCurrentPassword] = React.useState('');
+  const [nextPassword, setNextPassword] = React.useState('');
+  const [confirmation, setConfirmation] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+
+  const save = async () => {
+    if (!currentPassword) {
+      setError('Enter your current password.');
+      return;
+    }
+    if (nextPassword.length < 10 || nextPassword.length > 128) {
+      setError('The new password must be between 10 and 128 characters.');
+      return;
+    }
+    if (nextPassword !== confirmation) {
+      setError('The new passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    const result = await onSave({ currentPassword, nextPassword });
+    if (!result?.ok) {
+      setBusy(false);
+      setError(result?.message || 'Hours could not update the password.');
+    }
+  };
+
+  return (
+    <Dialog
+      closeOnBackdrop={false}
+      title="Change password"
+      subtitle="Other signed-in browsers will need to sign in again"
+      onClose={busy ? undefined : onClose}
+      footer={
+        <>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="primary" size="sm" disabled={busy} onClick={save}>
+            {busy ? 'Updating…' : 'Update password'}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Current password" htmlFor="current-account-password">
+        <Input
+          id="current-account-password"
+          autoFocus
+          type="password"
+          autoComplete="current-password"
+          value={currentPassword}
+          onChange={(event) => setCurrentPassword(event.target.value)}
+        />
+      </Field>
+      <Field label="New password" hint="10–128 characters" htmlFor="new-account-password">
+        <Input
+          id="new-account-password"
+          type="password"
+          autoComplete="new-password"
+          value={nextPassword}
+          onChange={(event) => setNextPassword(event.target.value)}
+        />
+      </Field>
+      <Field label="Confirm new password" htmlFor="new-account-password-confirmation">
+        <Input
+          id="new-account-password-confirmation"
+          type="password"
+          autoComplete="new-password"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+        />
+      </Field>
+      {error ? <p className="dialog-error" role="alert">{error}</p> : null}
     </Dialog>
   );
 }

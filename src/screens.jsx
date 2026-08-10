@@ -725,14 +725,14 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
   );
 }
 
-export function ClientsScreen({ clients, entries, onAdd, onEdit }) {
+export function ClientsScreen({ clients, entries, onAdd, onEdit, onDelete }) {
   const columns = [
     { key: 'name', label: 'Client' },
     { key: 'projects', label: 'Projects' },
     { key: 'rate', label: 'Rates', numeric: true, width: 110 },
     { key: 'month', label: 'This month', numeric: true, width: 110 },
     { key: 'unbilled', label: 'Unbilled', numeric: true, width: 120 },
-    { key: 'actions', label: '', width: 52 },
+    { key: 'actions', label: '', width: 84 },
   ];
   const rows = clients.map((client) => {
     const clientEntries = entries.filter((entry) => entry.clientId === client.id);
@@ -762,7 +762,14 @@ export function ClientsScreen({ clients, entries, onAdd, onEdit }) {
     }
     if (column.key === 'month') return formatDecimalHours(row.monthSeconds);
     if (column.key === 'unbilled') return row.unbilled ? formatMoney(row.unbilled, row.currency) : <span className="muted">—</span>;
-    if (column.key === 'actions') return <IconButton icon="Pencil" size="sm" label={`Edit ${row.name}`} onClick={() => onEdit(row)} />;
+    if (column.key === 'actions') {
+      return (
+        <span className="client-actions">
+          <IconButton icon="Pencil" size="sm" label={`Edit ${row.name}`} onClick={() => onEdit(row)} />
+          <IconButton icon="Trash2" size="sm" tone="danger" label={`Delete ${row.name}`} onClick={() => onDelete(row)} />
+        </span>
+      );
+    }
     return row[column.key];
   };
 
@@ -1581,7 +1588,7 @@ export function ReportsScreen({ clients, entries }) {
   );
 }
 
-export function SettingsScreen({ settings, setSettings, connection, onRetry, onSignOut, onReset }) {
+export function SettingsScreen({ settings, setSettings, connection, onRetry, onSignOut, onChangePassword, onReset }) {
   const update = (key, value) => setSettings((current) => ({ ...current, [key]: value }));
   const profiles = settings.billingProfiles || [];
   const [selectedProfileId, setSelectedProfileId] = React.useState(
@@ -1945,19 +1952,18 @@ export function SettingsScreen({ settings, setSettings, connection, onRetry, onS
             <Input disabled value={`SQLite · revision ${connection.meta?.revision || 0}`} />
           </Field>
           <Field
-            label="API access"
-            hint="The web app and future macOS tracker use the HOURS_API_TOKEN configured on the server"
+            label="Signed in as"
+            hint="This account protects the web app and its API"
           >
             <Input
               disabled
-              value={connection.meta?.authentication === 'token' ? 'Access token required' : 'Open for local development'}
+              value={connection.meta?.username || 'Hours account'}
             />
           </Field>
           <div className="button-row">
             <Button icon="RefreshCw" size="sm" onClick={onRetry}>Test connection</Button>
-            {connection.meta?.authentication === 'token' ? (
-              <Button size="sm" onClick={onSignOut}>Forget access token</Button>
-            ) : null}
+            <Button size="sm" onClick={onChangePassword}>Change password</Button>
+            <Button size="sm" onClick={onSignOut}>Sign out</Button>
             <Button variant="danger" icon="Trash2" size="sm" onClick={onReset}>
               Clear workspace
             </Button>
