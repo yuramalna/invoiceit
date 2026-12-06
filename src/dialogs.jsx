@@ -439,6 +439,13 @@ export function ClientDialog({
                 options={INVOICE_FORMAT_OPTIONS}
               />
             </Field>
+            <Field label="Name on invoice" optional hint="The client’s legal name, when it differs from the name used in Hours">
+              <Input
+                value={form.invoiceFormat.legalName}
+                placeholder={form.name}
+                onChange={(event) => updateFormat('legalName', event.target.value)}
+              />
+            </Field>
             <div className="form-grid form-grid--two">
               <Field label="Represented by" optional hint="English, e.g. Jane Doe, CEO">
                 <Input value={form.invoiceFormat.representative} onChange={(event) => updateFormat('representative', event.target.value)} />

@@ -234,7 +234,7 @@ export function invoiceTemplateContext({ invoice, entries, clients, settings }) 
       signature: profile.signature || '',
     },
     client: {
-      name: client.name || '',
+      name: format.legalName || client.name || '',
       contact: client.contact || '',
       address: textLines(client.address).join(', '),
       addressLines: textLines(client.address),
@@ -277,7 +277,7 @@ export const TEMPLATE_FIELDS = [
   ['provider.iban · swift · bankNameEn · bankNameUk · taxId · email', 'Your payment account'],
   ['#provider.bankAddressEn · #provider.bankAddressUk', 'List of bank address lines; use {{.}} for each line'],
   ['provider.signature', 'Signature image, for <img src="{{provider.signature}}">'],
-  ['client.name · address · contact', 'Client name, one-line address, billing email'],
+  ['client.name · address · contact', 'Client name as it should appear on the invoice, one-line address, billing email'],
   ['client.representative · representativeUk', 'Who represents the client'],
   ['client.services · servicesUk · agreement · agreementUk', 'Wording from this client profile'],
   ['#client.bankDetails', 'List of bank detail lines, each with label, value, and text'],

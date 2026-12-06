@@ -15,6 +15,7 @@ export const emptyClientInvoiceFormat = {
   defaultTemplate: 'standard',
   layout: 'builtin',
   customHtml: '',
+  legalName: '',
   representative: '',
   representativeUk: '',
   bankDetails: '',
@@ -42,12 +43,13 @@ export function clientInvoiceNumber(invoice) {
 }
 
 export function nextClientInvoiceNumber(invoices, clientId) {
-  const used = invoices
-    .filter((invoice) => invoice.clientId === clientId)
-    .map((invoice) => Number.parseInt(clientInvoiceNumber(invoice), 10))
+  const clientInvoices = invoices.filter((invoice) => invoice.clientId === clientId);
+  // Numbers entered by hand continue their own sequence; otherwise count this client's invoices.
+  const entered = clientInvoices
+    .map((invoice) => Number.parseInt(String(invoice.clientNumber || '').trim(), 10))
     .filter(Number.isFinite);
-  const count = invoices.filter((invoice) => invoice.clientId === clientId).length;
-  return String(Math.max(count, 0, ...used) + 1).padStart(3, '0');
+  const next = entered.length ? Math.max(...entered) + 1 : clientInvoices.length + 1;
+  return String(next).padStart(3, '0');
 }
 
 // Invoices keep a snapshot of the billing profile. Details added to the profile later
