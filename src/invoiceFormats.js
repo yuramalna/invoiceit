@@ -1,11 +1,11 @@
-// Invoice document formats. "standard" is the Hours layout; "bilingual" is the
-// two-column English / Ukrainian layout that some clients require.
+// Invoice document formats. "standard" is the Hours layout; "bilingual" is the client
+// format: the client's own layout, or the built-in English / Ukrainian one.
 
 import { getBillingProfile } from './utils.js';
 
 export const INVOICE_FORMAT_OPTIONS = [
   { value: 'standard', label: 'Hours format' },
-  { value: 'bilingual', label: 'Client format · English / Ukrainian' },
+  { value: 'bilingual', label: 'Client format' },
   { value: 'both', label: 'Both formats' },
 ];
 
@@ -13,6 +13,8 @@ export const DEFAULT_BILINGUAL_LINE = 'Виконані роботи згідн�
 
 export const emptyClientInvoiceFormat = {
   defaultTemplate: 'standard',
+  layout: 'builtin',
+  customHtml: '',
   representative: '',
   representativeUk: '',
   bankDetails: '',

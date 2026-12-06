@@ -7,6 +7,8 @@ import {
   emptyClientInvoiceFormat,
   nextClientInvoiceNumber,
 } from './invoiceFormats.js';
+import ClientInvoiceDocument from './ClientInvoiceDocument.jsx';
+import { DEFAULT_CLIENT_TEMPLATE, TEMPLATE_FIELDS } from './invoiceTemplate.js';
 import Pagination, { pageCount, pageSlice } from './Pagination.jsx';
 import {
   additionalItemsSubtotal,
@@ -260,7 +262,17 @@ export function EntryDialog({
   );
 }
 
-export function ClientDialog({ client, clients, entries = [], defaultCurrency, defaultRate, onClose, onSave }) {
+export function ClientDialog({
+  client,
+  clients,
+  entries = [],
+  invoices = [],
+  settings,
+  defaultCurrency,
+  defaultRate,
+  onClose,
+  onSave,
+}) {
   const color = client?.color || `var(--client-${(clients.length % 6) + 1})`;
   const parsedDefaultRate = Number(defaultRate);
   const initialRate = Number.isFinite(parsedDefaultRate) ? Math.max(0, parsedDefaultRate) : 100;
@@ -288,6 +300,27 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
   const [formatOpen, setFormatOpen] = React.useState(
     () => clientInvoiceFormat(client).defaultTemplate !== 'standard',
   );
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  // The preview uses this client's latest invoice, or a small sample when there is none yet.
+  const previewInvoice = React.useMemo(() => {
+    const latest = invoices.find((invoice) => invoice.clientId === form.id);
+    if (latest) return latest;
+    const today = localDate();
+    return {
+      id: 'preview',
+      number: 1,
+      clientNumber: '001',
+      clientId: form.id,
+      entryIds: [],
+      additionalItems: [],
+      issued: today,
+      due: today,
+      subtotal: 1250,
+      total: 1250,
+      taxRate: 0,
+      billingProfileId: settings?.defaultBillingProfileId,
+    };
+  }, [invoices, form.id, settings?.defaultBillingProfileId]);
   const updateProject = (id, key, value) => {
     setForm((current) => ({
       ...current,
@@ -442,6 +475,99 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
             <Field label="Client bank details" optional hint="One detail per line, e.g. Bank: …, SWIFT: …. Shown under the customer in both columns.">
               <Input multiline rows={5} value={form.invoiceFormat.bankDetails} onChange={(event) => updateFormat('bankDetails', event.target.value)} />
             </Field>
+            <Field
+              label="Layout"
+              hint="A custom layout replaces the built-in document for this client only"
+            >
+              <Select
+                value={form.invoiceFormat.layout}
+                onChange={(event) => {
+                  const layout = event.target.value;
+                  setForm((current) => ({
+                    ...current,
+                    invoiceFormat: {
+                      ...current.invoiceFormat,
+                      layout,
+                      // A new custom layout starts as a copy of the built-in one, ready to adjust.
+                      customHtml: layout === 'custom' && !current.invoiceFormat.customHtml.trim()
+                        ? DEFAULT_CLIENT_TEMPLATE
+                        : current.invoiceFormat.customHtml,
+                    },
+                  }));
+                }}
+                options={[
+                  { value: 'builtin', label: 'Built-in · two-column English / Ukrainian' },
+                  { value: 'custom', label: 'Custom layout for this client' },
+                ]}
+              />
+            </Field>
+            {form.invoiceFormat.layout === 'custom' ? (
+              <div className="template-editor">
+                <div className="template-editor__head">
+                  <div className="project-editor__heading">
+                    <span className="label">Custom layout</span>
+                    <p>
+                      HTML with placeholders such as {'{{invoice.total}}'}. Add a {'<style>'} block for your own
+                      styling. Scripts and outside resources are removed.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="RefreshCw"
+                    onClick={() => {
+                      if (window.confirm('Replace this layout with a fresh copy of the built-in English / Ukrainian one?')) {
+                        updateFormat('customHtml', DEFAULT_CLIENT_TEMPLATE);
+                      }
+                    }}
+                  >
+                    Start over
+                  </Button>
+                </div>
+                <textarea
+                  className="template-editor__code"
+                  aria-label="Custom invoice layout"
+                  spellCheck={false}
+                  rows={16}
+                  value={form.invoiceFormat.customHtml}
+                  onChange={(event) => updateFormat('customHtml', event.target.value)}
+                />
+                <details className="template-editor__reference">
+                  <summary>Placeholders you can use</summary>
+                  <p>
+                    Write {'{{name}}'} for a value. Wrap a block in {'{{#name}}'} … {'{{/name}}'} to repeat it for
+                    each item of a list or to show it only when the value is filled in; {'{{^name}}'} shows a block
+                    only when the value is empty.
+                  </p>
+                  <dl>
+                    {TEMPLATE_FIELDS.map(([name, description]) => (
+                      <React.Fragment key={name}>
+                        <dt>{name}</dt>
+                        <dd>{description}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
+                </details>
+              </div>
+            ) : null}
+            <div className="template-preview">
+              <Button
+                size="sm"
+                icon={previewOpen ? 'ChevronUp' : 'ChevronDown'}
+                onClick={() => setPreviewOpen((open) => !open)}
+              >
+                {previewOpen ? 'Hide preview' : 'Preview this client’s invoice'}
+              </Button>
+              {previewOpen && settings ? (
+                <ClientInvoiceDocument
+                  visible
+                  invoice={{ ...previewInvoice, clientId: form.id }}
+                  entries={entries}
+                  clients={[{ ...form, projects: form.projects }]}
+                  settings={settings}
+                />
+              ) : null}
+            </div>
             <Field label="Work line" optional hint="The single line that carries the tracked-time amount">
               <Input
                 multiline

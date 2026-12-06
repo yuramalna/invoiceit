@@ -9,7 +9,7 @@ A private work ledger for people with several part-time client engagements. Hour
 - Create, edit, and safely delete clients and projects with historical-record guards
 - Create invoice drafts from selected unbilled entries
 - Mark invoices as sent or paid and print them to PDF
-- Produce a client-format invoice (two-column English / Ukrainian, total in words, signature) alongside the Hours format
+- Produce a client-format invoice alongside the Hours format: a built-in two-column English / Ukrainian layout with the total in words and a signature, or a custom layout per client
 - Remember the last client and project for new entries, and add several entries in a row
 - Review weekly, monthly, and per-client reporting
 - Persist all application changes in a revisioned SQLite database

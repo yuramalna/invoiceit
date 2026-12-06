@@ -25,8 +25,12 @@ The default invoice document, laid out in the Hours visual language.
 _Avoid_: Standard template, our template
 
 **Client format**:
-The two-column English / Ukrainian invoice document that some clients require, with the total in words and the sender's signature. It presents the same invoice as the Hours format.
+The invoice document laid out the way a particular client requires. It presents the same invoice as the Hours format, using either the built-in two-column English / Ukrainian layout or that client's custom layout.
 _Avoid_: Custom template, bilingual template
 
 **Client invoice number**:
 The number printed on the client format, counted per client and kept separately from the Hours invoice number.
+
+**Custom layout**:
+A client's own template for the client format, written as HTML with placeholders and stored on the client.
+_Avoid_: Custom invoice, invoice view

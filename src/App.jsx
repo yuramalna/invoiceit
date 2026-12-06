@@ -677,6 +677,8 @@ export default function App() {
           client={dialog.client}
           clients={clients}
           entries={entries}
+          invoices={invoices}
+          settings={settings}
           defaultCurrency={settings.currency}
           defaultRate={settings.defaultRate ?? 100}
           onClose={() => setDialog(null)}

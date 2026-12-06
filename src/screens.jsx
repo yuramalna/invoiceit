@@ -1,8 +1,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import BilingualInvoiceDocument from './BilingualInvoiceDocument.jsx';
+import ClientInvoiceDocument from './ClientInvoiceDocument.jsx';
 import InvoiceDocument from './InvoiceDocument.jsx';
-import { clientInvoiceNumber, invoiceTemplate } from './invoiceFormats.js';
+import { clientInvoiceFormat, clientInvoiceNumber, invoiceTemplate } from './invoiceFormats.js';
 import { monthYearEnglish } from './words.js';
 import TimeReportDocument from './TimeReportDocument.jsx';
 import Pagination, { pageCount, pageSlice } from './Pagination.jsx';
@@ -1233,7 +1233,7 @@ export function InvoicesScreen({
             previewFormat={previewFormat}
             onPreviewFormat={(format) => setPreviewChoice((current) => ({ ...current, [selected.id]: format }))}
           />
-          <BilingualInvoiceDocument
+          <ClientInvoiceDocument
             invoice={selected}
             entries={entries}
             clients={clients}
@@ -1273,7 +1273,11 @@ export function InvoicesScreen({
                   Invoice · client format
                   {selectedTemplate === 'bilingual' ? <em>Set for this invoice</em> : null}
                 </strong>
-                <small>Two-column English / Ukrainian invoice with the total in words and your signature.</small>
+                <small>
+                  {clientInvoiceFormat(selectedClient).layout === 'custom'
+                    ? `The custom layout set up for ${selectedClient?.name || 'this client'}.`
+                    : 'Two-column English / Ukrainian invoice with the total in words and your signature.'}
+                </small>
               </span>
               <Icon name="ChevronRight" size={17} />
             </button>
