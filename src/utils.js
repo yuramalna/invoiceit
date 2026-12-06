@@ -1,3 +1,74 @@
+import React from 'react';
+
+function browserStorage(session) {
+  return session ? window.sessionStorage : window.localStorage;
+}
+
+export function readStored(key, fallback, session = false) {
+  try {
+    const raw = browserStorage(session).getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeStored(key, value, session = false) {
+  try {
+    browserStorage(session).setItem(key, JSON.stringify(value));
+  } catch {
+    // Preferences are a convenience; the app works without browser storage.
+  }
+}
+
+// State that survives reloads on this device, or only this browser session when `session` is set.
+// Values that fail `validate` fall back to the default.
+export function useStoredState(key, fallback, { validate, session = false } = {}) {
+  const [value, setValue] = React.useState(() => {
+    const stored = readStored(key, fallback, session);
+    return validate && !validate(stored) ? fallback : stored;
+  });
+  React.useEffect(() => {
+    writeStored(key, value, session);
+  }, [key, value, session]);
+  return [value, setValue];
+}
+
+const LAST_ENTRY_TARGET_KEY = 'hours:last-entry-target';
+
+// The client and project most recently used for a time entry, plus the last project per client.
+export function readLastEntryTarget() {
+  const stored = readStored(LAST_ENTRY_TARGET_KEY, null);
+  return stored && typeof stored === 'object'
+    ? { clientId: stored.clientId || '', projectId: stored.projectId || '', projects: stored.projects || {} }
+    : { clientId: '', projectId: '', projects: {} };
+}
+
+export function rememberEntryTarget(clientId, projectId) {
+  if (!clientId || !projectId) return;
+  const current = readLastEntryTarget();
+  writeStored(LAST_ENTRY_TARGET_KEY, {
+    clientId,
+    projectId,
+    projects: { ...current.projects, [clientId]: projectId },
+  });
+}
+
+// Resolves where a new entry should start: an explicit preference, then the last-used target, then the first client.
+export function defaultEntryTarget(clients, preferred = {}) {
+  const last = readLastEntryTarget();
+  const client = getClient(clients, preferred.clientId)
+    || getClient(clients, last.clientId)
+    || clients[0];
+  if (!client) return { clientId: '', projectId: '' };
+  const hasProject = (projectId) => client.projects.some((project) => project.id === projectId);
+  const projectId = [preferred.projectId, last.projects[client.id], client.id === last.clientId ? last.projectId : '']
+    .find((candidate) => candidate && hasProject(candidate))
+    || client.projects[0]?.id
+    || '';
+  return { clientId: client.id, projectId };
+}
+
 export function uid(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }

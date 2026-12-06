@@ -1,6 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import BilingualInvoiceDocument from './BilingualInvoiceDocument.jsx';
 import InvoiceDocument from './InvoiceDocument.jsx';
+import { clientInvoiceNumber, invoiceTemplate } from './invoiceFormats.js';
+import { monthYearEnglish } from './words.js';
 import TimeReportDocument from './TimeReportDocument.jsx';
 import Pagination, { pageCount, pageSlice } from './Pagination.jsx';
 import { CURRENCY_OPTIONS } from './data.js';
@@ -22,6 +25,7 @@ import {
   isSameLocalDay,
   startOfWeek,
   uid,
+  useStoredState,
 } from './utils.js';
 
 const {
@@ -108,6 +112,75 @@ function calendarMonthDays(month) {
     date.setDate(start.getDate() + index);
     return date;
   });
+}
+
+const ENTRY_PERIOD_OPTIONS = [
+  { value: 'any', label: 'Any date' },
+  { value: 'week', label: 'This week' },
+  { value: 'month', label: 'This month' },
+  { value: 'last-month', label: 'Last month' },
+  { value: 'year', label: 'This year' },
+  { value: 'custom', label: 'Custom range' },
+];
+
+const DEFAULT_ENTRY_FILTERS = {
+  tab: 'unbilled',
+  query: '',
+  clientFilter: 'all',
+  projectFilter: 'all',
+  period: 'any',
+  from: '',
+  to: '',
+};
+
+const PAGE_SIZE_VALUES = [10, 25, 50, 100, 'all'];
+
+// Inclusive YYYY-MM-DD bounds for an Entries period preset; an empty bound is open-ended.
+function entryPeriodBounds(period, customFrom, customTo) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (period === 'week') {
+    const from = startOfWeek(today);
+    const to = new Date(from);
+    to.setDate(to.getDate() + 6);
+    return { from: dateKey(from), to: dateKey(to) };
+  }
+  if (period === 'month') {
+    return {
+      from: dateKey(new Date(today.getFullYear(), today.getMonth(), 1)),
+      to: dateKey(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+    };
+  }
+  if (period === 'last-month') {
+    return {
+      from: dateKey(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+      to: dateKey(new Date(today.getFullYear(), today.getMonth(), 0)),
+    };
+  }
+  if (period === 'year') {
+    return { from: `${today.getFullYear()}-01-01`, to: `${today.getFullYear()}-12-31` };
+  }
+  if (period === 'custom') {
+    const [from, to] = customFrom && customTo && customFrom > customTo
+      ? [customTo, customFrom]
+      : [customFrom, customTo];
+    return { from: from || '', to: to || '' };
+  }
+  return { from: '', to: '' };
+}
+
+function sumEntries(entries, clients) {
+  const seconds = entries.reduce((sum, entry) => sum + entrySeconds(entry), 0);
+  const amounts = entries.reduce((totals, entry) => {
+    const currency = getClient(clients, entry.clientId)?.currency || 'USD';
+    totals.set(currency, (totals.get(currency) || 0) + entryAmount(entry, clients));
+    return totals;
+  }, new Map());
+  const amountLabel = [...amounts.entries()]
+    .sort(([currencyA], [currencyB]) => currencyA.localeCompare(currencyB))
+    .map(([currency, amount]) => formatMoney(amount, currency))
+    .join(' · ');
+  return { seconds, amountLabel: amountLabel || formatMoney(0) };
 }
 
 function EntryCalendar({ entries, tab, onSelectDate, variant = 'inline' }) {
@@ -433,14 +506,30 @@ export function TodayScreen({
 }
 
 export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, onDelete, onInvoice }) {
-  const [tab, setTab] = React.useState('all');
-  const [query, setQuery] = React.useState('');
-  const [clientFilter, setClientFilter] = React.useState('all');
-  const [projectFilter, setProjectFilter] = React.useState('all');
+  // Filters last for the browser session, so a fresh visit opens on unbilled work
+  // while moving between screens keeps the current view.
+  const [filters, setFilters] = useStoredState('hours:entries:filters', DEFAULT_ENTRY_FILTERS, {
+    session: true,
+    validate: (value) => value && typeof value === 'object' && !Array.isArray(value),
+  });
+  const { tab, query, clientFilter, projectFilter, period, from, to } = { ...DEFAULT_ENTRY_FILTERS, ...filters };
+  const setFilter = (key, value) => setFilters((current) => ({ ...DEFAULT_ENTRY_FILTERS, ...current, [key]: value }));
+  const setTab = (value) => setFilter('tab', value);
+  const setProjectFilter = (value) => setFilter('projectFilter', value);
   const [sort, setSort] = React.useState({ key: 'date', direction: 'desc' });
   const [selected, setSelected] = React.useState([]);
   const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(25);
+  const [pageSize, setPageSize] = useStoredState('hours:entries:page-size', 25, {
+    validate: (value) => PAGE_SIZE_VALUES.includes(value),
+  });
+  const periodBounds = entryPeriodBounds(period, from, to);
+  const activeFilterCount = [
+    query.trim(),
+    clientFilter !== 'all',
+    projectFilter !== 'all',
+    period !== 'any' && (periodBounds.from || periodBounds.to),
+  ].filter(Boolean).length;
+  const clearFilters = () => setFilters((current) => ({ ...DEFAULT_ENTRY_FILTERS, tab: current.tab || 'unbilled' }));
 
   const projectOptions = clients
     .filter((client) => clientFilter === 'all' || client.id === clientFilter)
@@ -456,9 +545,12 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
       if (tab === 'invoiced' && !entry.invoiced) return false;
       if (clientFilter !== 'all' && entry.clientId !== clientFilter) return false;
       if (projectFilter !== 'all' && entry.projectId !== projectFilter) return false;
+      const day = dateKey(entry.start);
+      if (periodBounds.from && day < periodBounds.from) return false;
+      if (periodBounds.to && day > periodBounds.to) return false;
       const client = getClient(clients, entry.clientId);
       const project = getProject(clients, entry.clientId, entry.projectId);
-      return `${entry.task} ${entry.description} ${client?.name} ${project?.name}`.toLowerCase().includes(query.toLowerCase());
+      return `${entry.task} ${entry.description} ${client?.name} ${project?.name}`.toLowerCase().includes(query.trim().toLowerCase());
     })
     .sort((a, b) => {
       const aValue = entrySortValue(a, sort.key, clients);
@@ -472,12 +564,30 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
 
   const totalPages = pageCount(filtered.length, pageSize);
   const pagedEntries = pageSlice(filtered, Math.min(page, totalPages), pageSize);
+  const filterSignature = [tab, query, clientFilter, projectFilter, period, from, to, pageSize, sort.key, sort.direction].join('|');
+  const previousFilterSignature = React.useRef(filterSignature);
   React.useEffect(() => {
+    if (previousFilterSignature.current === filterSignature) return;
+    previousFilterSignature.current = filterSignature;
     setPage(1);
-  }, [tab, query, clientFilter, projectFilter, pageSize, sort.key, sort.direction]);
+  }, [filterSignature]);
   React.useEffect(() => {
     setPage((current) => Math.min(current, totalPages));
   }, [totalPages]);
+  React.useEffect(() => {
+    // Entries removed or invoiced elsewhere should not linger in the selection.
+    setSelected((current) => {
+      const existing = new Set(entries.map((entry) => entry.id));
+      const next = current.filter((id) => existing.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [entries]);
+
+  React.useEffect(() => {
+    if (clientFilter !== 'all' && !clients.some((client) => client.id === clientFilter)) {
+      setFilter('clientFilter', 'all');
+    }
+  }, [clientFilter, clients]);
 
   React.useEffect(() => {
     if (
@@ -490,16 +600,12 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
     }
   }, [clientFilter, clients, projectFilter]);
 
-  const pageSeconds = pagedEntries.reduce((sum, entry) => sum + entrySeconds(entry), 0);
-  const pageAmounts = pagedEntries.reduce((totals, entry) => {
-    const currency = getClient(clients, entry.clientId)?.currency || 'USD';
-    totals.set(currency, (totals.get(currency) || 0) + entryAmount(entry, clients));
-    return totals;
-  }, new Map());
-  const pageAmountLabel = [...pageAmounts.entries()]
-    .sort(([currencyA], [currencyB]) => currencyA.localeCompare(currencyB))
-    .map(([currency, amount]) => formatMoney(amount, currency))
-    .join(' · ');
+  const pageTotals = sumEntries(pagedEntries, clients);
+  const filteredTotals = sumEntries(filtered, clients);
+  const selectedSet = new Set(selected);
+  const selectedTotals = sumEntries(entries.filter((entry) => selectedSet.has(entry.id)), clients);
+  const filteredIds = filtered.map((entry) => entry.id);
+  const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedSet.has(id));
 
   const handleSort = (key) => {
     setSort((current) => {
@@ -613,6 +719,12 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
     return row[column.key] || <span className="muted">—</span>;
   };
 
+  const preferredTarget = {
+    clientId: clientFilter !== 'all' ? clientFilter : '',
+    projectId: projectFilter !== 'all' ? projectFilter : '',
+  };
+  const addOnDate = (date) => onAdd(date, preferredTarget);
+
   const exportCsv = () => {
     const header = ['Date', 'Client', 'Project', 'Task', 'Description', 'Start', 'End', 'Hours', 'Rate', 'Amount'];
     const body = filtered.map((entry) => {
@@ -636,17 +748,17 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
 
   return (
     <div className="screen-stack">
-      <SidebarEntryCalendar entries={filtered} tab={tab} onSelectDate={onAdd} />
+      <SidebarEntryCalendar entries={filtered} tab={tab} onSelectDate={addOnDate} />
       <div className="entries-inline-calendar">
-        <EntryCalendar entries={filtered} tab={tab} onSelectDate={onAdd} variant="inline" />
+        <EntryCalendar entries={filtered} tab={tab} onSelectDate={addOnDate} variant="inline" />
       </div>
       <Tabs
         value={tab}
         onChange={setTab}
         tabs={[
-          { value: 'all', label: 'All', count: entries.length },
           { value: 'unbilled', label: 'Unbilled', count: entries.filter((entry) => entry.billable && !entry.invoiced).length },
           { value: 'invoiced', label: 'Invoiced', count: entries.filter((entry) => entry.invoiced).length },
+          { value: 'all', label: 'All', count: entries.length },
         ]}
       />
       <div className="filter-bar">
@@ -656,13 +768,13 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
             aria-label="Search tasks and notes"
             placeholder="Search tasks and notes"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => setFilter('query', event.target.value)}
           />
         </div>
         <Select
           aria-label="Filter by client"
           value={clientFilter}
-          onChange={(event) => setClientFilter(event.target.value)}
+          onChange={(event) => setFilter('clientFilter', event.target.value)}
           options={[{ value: 'all', label: 'All clients' }, ...clients.map((client) => ({ value: client.id, label: client.name }))]}
         />
         <Select
@@ -671,9 +783,46 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
           onChange={(event) => setProjectFilter(event.target.value)}
           options={[{ value: 'all', label: 'All projects' }, ...projectOptions]}
         />
+        <Select
+          aria-label="Filter by date"
+          value={period}
+          onChange={(event) => setFilter('period', event.target.value)}
+          options={ENTRY_PERIOD_OPTIONS}
+        />
+        {period === 'custom' ? (
+          <div className="filter-bar__dates">
+            <Input
+              type="date"
+              aria-label="From date"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => setFilter('from', event.target.value)}
+            />
+            <span aria-hidden="true">–</span>
+            <Input
+              type="date"
+              aria-label="To date"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => setFilter('to', event.target.value)}
+            />
+          </div>
+        ) : null}
+        {activeFilterCount ? (
+          <Button size="sm" variant="ghost" icon="X" onClick={clearFilters}>
+            Clear {activeFilterCount === 1 ? 'filter' : `${activeFilterCount} filters`}
+          </Button>
+        ) : null}
         <div className="filter-bar__actions">
           <Button size="sm" icon="Download" onClick={exportCsv}>Export CSV</Button>
-          <Button size="sm" variant="secondary" icon="Plus" onClick={() => onAdd()}>Add entry</Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon="Plus"
+            onClick={() => onAdd(undefined, preferredTarget)}
+          >
+            Add entry
+          </Button>
           <Button
             size="sm"
             variant="primary"
@@ -685,6 +834,27 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
           </Button>
         </div>
       </div>
+      {selected.length ? (
+        <div className="selection-bar" role="status">
+          <span className="selection-bar__summary">
+            <strong>{selected.length} selected</strong>
+            <span>{formatDecimalHours(selectedTotals.seconds)} h</span>
+            <span>{selectedTotals.amountLabel}</span>
+          </span>
+          <span className="selection-bar__actions">
+            {!allFilteredSelected ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelected((current) => [...new Set([...current, ...filteredIds])])}
+              >
+                Select all {filtered.length} matching
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button>
+          </span>
+        </div>
+      ) : null}
       <div className="paginated-list">
         <div className="table-scroll entries-table">
           <Card flush>
@@ -695,7 +865,9 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
               sortDirection={sort.direction}
               onSort={handleSort}
               renderCell={renderCell}
-              empty="No entries match these filters"
+              empty={activeFilterCount
+                ? 'No entries match these filters'
+                : tab === 'unbilled' ? 'Nothing left to bill. All billable work is invoiced.' : 'No entries here yet'}
             />
           </Card>
         </div>
@@ -704,11 +876,24 @@ export function EntriesScreen({ clients, entries, onAdd, onDuplicate, onEdit, on
             <span className="page-total__label">Page total</span>
             <span className="page-total__metric">
               <span>Hours</span>
-              <strong>{formatDecimalHours(pageSeconds)} h</strong>
+              <strong>{formatDecimalHours(pageTotals.seconds)} h</strong>
             </span>
             <span className="page-total__metric">
               <span>Amount</span>
-              <strong>{pageAmountLabel}</strong>
+              <strong>{pageTotals.amountLabel}</strong>
+            </span>
+          </div>
+        ) : null}
+        {totalPages > 1 ? (
+          <div className="page-total page-total--all" aria-label="Totals for all entries matching these filters">
+            <span className="page-total__label">All {filtered.length} matching</span>
+            <span className="page-total__metric">
+              <span>Hours</span>
+              <strong>{formatDecimalHours(filteredTotals.seconds)} h</strong>
+            </span>
+            <span className="page-total__metric">
+              <span>Amount</span>
+              <strong>{filteredTotals.amountLabel}</strong>
             </span>
           </div>
         ) : null}
@@ -830,9 +1015,22 @@ export function InvoicesScreen({
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
   const [downloadOpen, setDownloadOpen] = React.useState(false);
+  // Preview format chosen by hand for a given invoice; otherwise the invoice's own format decides.
+  const [previewChoice, setPreviewChoice] = React.useState({});
   React.useEffect(() => {
     if (!invoices.some((invoice) => invoice.id === selectedId)) setSelectedId(invoices[0]?.id);
   }, [invoices, selectedId]);
+  // A draft created while this screen is open becomes the previewed invoice.
+  const knownInvoiceIds = React.useRef(new Set(invoices.map((invoice) => invoice.id)));
+  React.useEffect(() => {
+    const created = invoices.find((invoice) => !knownInvoiceIds.current.has(invoice.id));
+    knownInvoiceIds.current = new Set(invoices.map((invoice) => invoice.id));
+    if (created) {
+      setTab('all');
+      setPage(1);
+      setSelectedId(created.id);
+    }
+  }, [invoices]);
 
   const filtered = invoices.filter((invoice) => {
     if (tab === 'open') return invoice.status === 'pending' || invoice.status === 'overdue';
@@ -851,6 +1049,11 @@ export function InvoicesScreen({
   React.useEffect(() => {
     setPage((current) => Math.min(current, totalPages));
   }, [totalPages]);
+  const selectedClient = selected ? getClient(clients, selected.clientId) : null;
+  const selectedTemplate = selected ? invoiceTemplate(selected, selectedClient) : 'standard';
+  const previewFormat = selected
+    ? previewChoice[selected.id] || (selectedTemplate === 'bilingual' ? 'bilingual' : 'standard')
+    : 'standard';
   const columns = [
     { key: 'number', label: 'No.', width: 76 },
     { key: 'client', label: 'Client' },
@@ -905,8 +1108,18 @@ export function InvoicesScreen({
   const printDocument = (kind) => {
     setDownloadOpen(false);
     document.body.dataset.printDocument = kind;
+    // Browsers suggest the page title as the PDF file name.
+    const previousTitle = document.title;
+    const clientName = selectedClient?.name || 'client';
+    document.title = {
+      invoice: `Invoice #${selected.number} · ${clientName}`,
+      bilingual: `Invoice #${clientInvoiceNumber(selected)} ${monthYearEnglish(selected.issued)}`,
+      both: `Invoice #${selected.number} · ${clientName} · both formats`,
+      'time-report': `Time report · invoice #${selected.number} · ${clientName}`,
+    }[kind] || previousTitle;
     const cleanup = () => {
       window.clearTimeout(cleanupFallback);
+      document.title = previousTitle;
       delete document.body.dataset.printDocument;
       window.removeEventListener('afterprint', cleanup);
     };
@@ -1017,6 +1230,15 @@ export function InvoicesScreen({
             onEdit={() => onEdit(selected)}
             onDelete={() => onDelete(selected)}
             onPrint={() => setDownloadOpen(true)}
+            previewFormat={previewFormat}
+            onPreviewFormat={(format) => setPreviewChoice((current) => ({ ...current, [selected.id]: format }))}
+          />
+          <BilingualInvoiceDocument
+            invoice={selected}
+            entries={entries}
+            clients={clients}
+            settings={settings}
+            visible={previewFormat === 'bilingual'}
           />
           <TimeReportDocument
             invoice={selected}
@@ -1036,8 +1258,33 @@ export function InvoicesScreen({
             <button type="button" className="document-download-option" onClick={() => printDocument('invoice')}>
               <Icon name="Receipt" size={20} />
               <span>
-                <strong>Invoice</strong>
+                <strong>
+                  Invoice · Hours format
+                  {selectedTemplate === 'standard' ? <em>Set for this invoice</em> : null}
+                </strong>
                 <small>Full billing document with rates, amounts, parties, and payment details.</small>
+              </span>
+              <Icon name="ChevronRight" size={17} />
+            </button>
+            <button type="button" className="document-download-option" onClick={() => printDocument('bilingual')}>
+              <Icon name="Languages" size={20} />
+              <span>
+                <strong>
+                  Invoice · client format
+                  {selectedTemplate === 'bilingual' ? <em>Set for this invoice</em> : null}
+                </strong>
+                <small>Two-column English / Ukrainian invoice with the total in words and your signature.</small>
+              </span>
+              <Icon name="ChevronRight" size={17} />
+            </button>
+            <button type="button" className="document-download-option" onClick={() => printDocument('both')}>
+              <Icon name="Files" size={20} />
+              <span>
+                <strong>
+                  Both invoice formats
+                  {selectedTemplate === 'both' ? <em>Set for this invoice</em> : null}
+                </strong>
+                <small>One PDF: the Hours format first, then the client format on a new page.</small>
               </span>
               <Icon name="ChevronRight" size={17} />
             </button>
@@ -1588,6 +1835,29 @@ export function ReportsScreen({ clients, entries }) {
   );
 }
 
+// Reads an image file and returns a PNG data URL no wider than `maxWidth`,
+// small enough to live in the ledger alongside the billing profile.
+function readSignatureImage(file, maxWidth = 640) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, maxWidth / image.naturalWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('This file is not a readable image.'));
+    };
+    image.src = url;
+  });
+}
+
 export function SettingsScreen({ settings, setSettings, connection, onRetry, onSignOut, onChangePassword, onReset }) {
   const update = (key, value) => setSettings((current) => ({ ...current, [key]: value }));
   const profiles = settings.billingProfiles || [];
@@ -1611,6 +1881,24 @@ export function SettingsScreen({ settings, setSettings, connection, onRetry, onS
         profile.id === selectedProfile.id ? { ...profile, [key]: value } : profile
       )),
     }));
+  };
+  const [signatureError, setSignatureError] = React.useState('');
+  const signatureInput = React.useRef(null);
+  const chooseSignature = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const signature = await readSignatureImage(file);
+      if (signature.length > 300_000) {
+        setSignatureError('That image is too detailed. Use a simpler scan with a plain or transparent background.');
+        return;
+      }
+      setSignatureError('');
+      updateProfile('signature', signature);
+    } catch (error) {
+      setSignatureError(error.message);
+    }
   };
   const addProfile = () => {
     const profile = {
@@ -1906,6 +2194,111 @@ export function SettingsScreen({ settings, setSettings, connection, onRetry, onS
                     onChange={(event) => updateProfile('paymentInstructions', event.target.value)}
                   />
                 </Field>
+              </section>
+
+              <section className="billing-profile-section">
+                <div className="billing-profile-section__head">
+                  <h4>Client-format invoice · English / Ukrainian</h4>
+                  <p>
+                    Wording for the two-column invoice some clients require. Anything left empty
+                    falls back to the legal identity and payment account above.
+                  </p>
+                </div>
+                <div className="form-grid form-grid--two">
+                  <Field label="Name in English" optional hint="e.g. Individual - entrepreneur Firstname Lastname">
+                    <Input
+                      value={selectedProfile.legalNameEn || ''}
+                      onChange={(event) => updateProfile('legalNameEn', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Name in Ukrainian" optional hint="e.g. ФОП Прізвище Імʼя По батькові">
+                    <Input
+                      lang="uk"
+                      value={selectedProfile.legalNameUk || ''}
+                      onChange={(event) => updateProfile('legalNameUk', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Address in English" optional>
+                    <Input
+                      multiline
+                      rows={2}
+                      value={selectedProfile.registrationAddressEn || ''}
+                      onChange={(event) => updateProfile('registrationAddressEn', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Address in Ukrainian" optional>
+                    <Input
+                      multiline
+                      rows={2}
+                      lang="uk"
+                      value={selectedProfile.registrationAddressUk || ''}
+                      onChange={(event) => updateProfile('registrationAddressUk', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Bank name in English" optional>
+                    <Input
+                      value={selectedProfile.bankNameEn || ''}
+                      onChange={(event) => updateProfile('bankNameEn', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Bank name in Ukrainian" optional>
+                    <Input
+                      lang="uk"
+                      value={selectedProfile.bankNameUk || ''}
+                      onChange={(event) => updateProfile('bankNameUk', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Bank address in English" optional>
+                    <Input
+                      multiline
+                      rows={2}
+                      value={selectedProfile.bankAddressEn || ''}
+                      onChange={(event) => updateProfile('bankAddressEn', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Bank address in Ukrainian" optional>
+                    <Input
+                      multiline
+                      rows={2}
+                      lang="uk"
+                      value={selectedProfile.bankAddressUk || ''}
+                      onChange={(event) => updateProfile('bankAddressUk', event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div className="signature-field">
+                  <div className="signature-field__preview">
+                    {selectedProfile.signature
+                      ? <img src={selectedProfile.signature} alt="Saved signature" />
+                      : <span>No signature</span>}
+                  </div>
+                  <div className="signature-field__body">
+                    <strong>Signature</strong>
+                    <p>
+                      Printed at the foot of the client-format invoice. A PNG with a transparent
+                      background works best. It is stored with this profile only.
+                    </p>
+                    <div className="button-row">
+                      <Button size="sm" icon="Upload" onClick={() => signatureInput.current?.click()}>
+                        {selectedProfile.signature ? 'Replace image' : 'Upload image'}
+                      </Button>
+                      {selectedProfile.signature ? (
+                        <Button size="sm" variant="ghost" icon="Trash2" onClick={() => updateProfile('signature', '')}>
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                    {signatureError ? <p className="dialog-error" role="alert">{signatureError}</p> : null}
+                    <input
+                      ref={signatureInput}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="visually-hidden"
+                      aria-label="Signature image file"
+                      onChange={chooseSignature}
+                    />
+                  </div>
+                </div>
               </section>
 
               <section className="billing-profile-section">

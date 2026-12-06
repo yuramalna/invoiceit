@@ -1,4 +1,5 @@
 import React from 'react';
+import { invoiceServicePeriod } from './invoiceFormats.js';
 import {
   entryAmount,
   entrySeconds,
@@ -60,6 +61,8 @@ export default function InvoiceDocument({
   onEdit,
   onDelete,
   onPrint,
+  previewFormat = 'standard',
+  onPreviewFormat,
 }) {
   const client = getClient(clients, invoice.clientId) || clients[0];
   const invoiceEntries = invoice.entryIds?.length
@@ -107,6 +110,7 @@ export default function InvoiceDocument({
   const billingProfile = invoice.billingProfile
     || getBillingProfile(settings, invoice.billingProfileId)
     || {};
+  const servicePeriod = invoiceServicePeriod(invoice);
   const taxRate = Number(invoice.taxRate ?? billingProfile.taxRate) || 0;
   const tax = (subtotal * taxRate) / 100;
   const total = invoice.total ?? subtotal + tax;
@@ -119,13 +123,33 @@ export default function InvoiceDocument({
   const showLineDates = invoice.showEntryDates !== false && timeLines.length > 0;
 
   return (
-    <section className="invoice-frame" aria-label={`Invoice ${invoice.number}`}>
+    <section
+      className={previewFormat === 'bilingual' ? 'invoice-frame invoice-frame--alternate' : 'invoice-frame'}
+      aria-label={`Invoice ${invoice.number}`}
+    >
       <div className="invoice-toolbar">
         <div className="invoice-toolbar__meta">
-          <span className="label">Preview · A4</span>
-          <Badge tone={invoice.status} dot={invoice.status !== 'draft'}>
-            {statusLabel(invoice.status)}
-          </Badge>
+          {onPreviewFormat ? (
+            <div className="invoice-toolbar__format">
+              <Select
+                size="sm"
+                aria-label="Preview format"
+                value={previewFormat}
+                onChange={(event) => onPreviewFormat(event.target.value)}
+                options={[
+                  { value: 'standard', label: 'Hours format' },
+                  { value: 'bilingual', label: 'Client format' },
+                ]}
+              />
+            </div>
+          ) : (
+            <>
+              <span className="label">Preview · A4</span>
+              <Badge tone={invoice.status} dot={invoice.status !== 'draft'}>
+                {statusLabel(invoice.status)}
+              </Badge>
+            </>
+          )}
         </div>
         <div className="invoice-toolbar__actions">
           <div className="invoice-toolbar__status">
@@ -190,8 +214,8 @@ export default function InvoiceDocument({
             <p>
               {invoiceEntries.length ? (
                 <>
-                  {formatDate(invoice.periodStart || invoice.issued, { day: '2-digit', month: 'short' })} –{' '}
-                  {formatDate(invoice.periodEnd || invoice.issued, { day: '2-digit', month: 'short', year: 'numeric' })}
+                  {formatDate(servicePeriod.start, { day: '2-digit', month: 'short' })} –{' '}
+                  {formatDate(servicePeriod.end, { day: '2-digit', month: 'short', year: 'numeric' })}
                 </>
               ) : formatDate(invoice.issued)}
               <br />

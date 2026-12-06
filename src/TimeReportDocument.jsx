@@ -1,4 +1,5 @@
 import React from 'react';
+import { invoiceServicePeriod } from './invoiceFormats.js';
 import {
   entrySeconds,
   formatDate,
@@ -46,8 +47,8 @@ export default function TimeReportDocument({ invoice, entries, clients, settings
             <span className="label">Tracked work</span>
             <h2>Time report</h2>
             <p>
-              {formatDate(invoice.periodStart || invoice.issued, { day: '2-digit', month: 'short' })} –{' '}
-              {formatDate(invoice.periodEnd || invoice.issued, { day: '2-digit', month: 'short', year: 'numeric' })}
+              {formatDate(invoiceServicePeriod(invoice).start, { day: '2-digit', month: 'short' })} –{' '}
+              {formatDate(invoiceServicePeriod(invoice).end, { day: '2-digit', month: 'short', year: 'numeric' })}
             </p>
           </div>
           <div className="invoice-brand">

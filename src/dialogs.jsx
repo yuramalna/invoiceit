@@ -1,9 +1,17 @@
 import React from 'react';
 import { CURRENCY_OPTIONS } from './data.js';
+import {
+  INVOICE_FORMAT_OPTIONS,
+  DEFAULT_BILINGUAL_LINE,
+  clientInvoiceFormat,
+  emptyClientInvoiceFormat,
+  nextClientInvoiceNumber,
+} from './invoiceFormats.js';
 import Pagination, { pageCount, pageSlice } from './Pagination.jsx';
 import {
   additionalItemsSubtotal,
   currencySymbol,
+  defaultEntryTarget,
   entryAmount,
   entrySeconds,
   formatDate,
@@ -13,6 +21,8 @@ import {
   getBillingProfile,
   getClient,
   getProject,
+  readLastEntryTarget,
+  rememberEntryTarget,
   uid,
 } from './utils.js';
 
@@ -34,20 +44,44 @@ function combineDateTime(date, time) {
   return new Date(`${date}T${time}:00`).toISOString();
 }
 
-export function EntryDialog({ entry, duplicate = false, initialDate, clients, entries = [], defaultBillable, onClose, onSave }) {
-  const firstClient = getClient(clients, entry?.clientId) || clients[0];
-  const [form, setForm] = React.useState(() => ({
-    clientId: entry?.clientId || firstClient?.id || '',
-    projectId: entry?.projectId || firstClient?.projects[0]?.id || '',
-    task: entry?.task || '',
-    description: entry?.description || '',
-    date: localDate(entry?.start || initialDate),
-    start: localTime(entry?.start, '09:00'),
-    end: localTime(entry?.end, '10:00'),
-    hours: formatDecimalHours(entry ? entrySeconds(entry) : 3600),
-    billable: entry?.billable ?? defaultBillable,
-  }));
+function addHoursToTime(time, hours) {
+  const [hour, minute] = time.split(':').map(Number);
+  const total = Math.round(((hour * 60) + minute + (Number(hours) || 0) * 60)) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export function EntryDialog({
+  entry,
+  duplicate = false,
+  initialDate,
+  preferred,
+  clients,
+  entries = [],
+  defaultBillable,
+  onClose,
+  onSave,
+}) {
+  const isNew = !entry;
+  // New entries start on the client and project used last time, so logging a run of
+  // tasks for one engagement does not mean re-choosing them for every entry.
+  const [form, setForm] = React.useState(() => {
+    const target = entry
+      ? { clientId: entry.clientId, projectId: entry.projectId }
+      : defaultEntryTarget(clients, preferred);
+    return {
+      clientId: target.clientId || '',
+      projectId: target.projectId || '',
+      task: entry?.task || '',
+      description: entry?.description || '',
+      date: localDate(entry?.start || initialDate),
+      start: localTime(entry?.start, '09:00'),
+      end: localTime(entry?.end, '10:00'),
+      hours: formatDecimalHours(entry ? entrySeconds(entry) : 3600),
+      billable: entry?.billable ?? defaultBillable,
+    };
+  });
   const [error, setError] = React.useState('');
+  const [addedCount, setAddedCount] = React.useState(0);
   const client = getClient(clients, form.clientId) || clients[0];
   const project = getProject(clients, form.clientId, form.projectId) || client?.projects[0];
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -56,7 +90,7 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
     .sort((a, b) => new Date(a.start) - new Date(b.start));
   const daySeconds = dayEntries.reduce((sum, item) => sum + entrySeconds(item), 0);
 
-  const save = () => {
+  const save = ({ addAnother = false } = {}) => {
     if (!form.task.trim()) {
       setError('Name the task before saving.');
       return;
@@ -68,6 +102,20 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
     const start = combineDateTime(form.date, form.start);
     const seconds = Math.max(60, Math.round(Number(form.hours) * 3600));
     const end = new Date(new Date(start).getTime() + seconds * 1000).toISOString();
+    rememberEntryTarget(client.id, project.id);
+    if (addAnother) {
+      // Keep the client, project, date, and billable choice; continue from where this entry ended.
+      setForm((current) => ({
+        ...current,
+        clientId: client.id,
+        projectId: project.id,
+        task: '',
+        description: '',
+        start: addHoursToTime(current.start, seconds / 3600),
+      }));
+      setAddedCount((count) => count + 1);
+      setError('');
+    }
     onSave({
       ...entry,
       id: duplicate ? uid('entry') : entry?.id || uid('entry'),
@@ -81,7 +129,7 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
       billable: form.billable,
       invoiced: duplicate ? false : entry?.invoiced || false,
       running: false,
-    }, { duplicated: duplicate });
+    }, { duplicated: duplicate, keepOpen: addAnother });
   };
 
   return (
@@ -93,8 +141,18 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={save}>
+          {addedCount ? (
+            <span className="dialog-footer-note" role="status">
+              {addedCount} {addedCount === 1 ? 'entry' : 'entries'} added
+            </span>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={onClose}>{addedCount ? 'Done' : 'Cancel'}</Button>
+          {isNew ? (
+            <Button size="sm" icon="Plus" onClick={() => save({ addAnother: true })}>
+              Save and add another
+            </Button>
+          ) : null}
+          <Button variant="primary" size="sm" onClick={() => save()}>
             {duplicate ? 'Create copy' : 'Save entry'}
           </Button>
         </>
@@ -102,6 +160,7 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
     >
       <Field label="Task" error={error}>
         <Input
+          key={addedCount}
           autoFocus
           value={form.task}
           placeholder="What did you work on?"
@@ -117,10 +176,13 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
             value={form.clientId}
             onChange={(event) => {
               const next = getClient(clients, event.target.value);
+              const lastProjectId = readLastEntryTarget().projects[event.target.value];
               setForm((current) => ({
                 ...current,
                 clientId: event.target.value,
-                projectId: next?.projects[0]?.id || '',
+                projectId: next?.projects.some((item) => item.id === lastProjectId)
+                  ? lastProjectId
+                  : next?.projects[0]?.id || '',
               }));
             }}
             options={clients.map((item) => ({ value: item.id, label: item.name }))}
@@ -140,7 +202,7 @@ export function EntryDialog({ entry, duplicate = false, initialDate, clients, en
         <Field label="Start"><Input numeric type="time" value={form.start} onChange={(event) => update('start', event.target.value)} /></Field>
         <Field label="Hours"><Input numeric align="right" suffix="h" value={form.hours} onChange={(event) => update('hours', event.target.value)} /></Field>
         <Field label="Rate" hint="Applied from project">
-          <Input numeric align="right" prefix="$" value={Number(project?.rate || 0).toFixed(2)} disabled />
+          <Input numeric align="right" prefix={currencySymbol(client?.currency)} value={Number(project?.rate || 0).toFixed(2)} disabled />
         </Field>
       </div>
       <section className="day-work-summary" aria-label={`Work already logged on ${formatDate(form.date)}`}>
@@ -209,6 +271,7 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
     address: client?.address || '',
     currency: client?.currency || defaultCurrency || 'USD',
     terms: client?.terms ?? 14,
+    invoiceFormat: { ...emptyClientInvoiceFormat, ...(client?.invoiceFormat || {}) },
     color,
     projects: client?.projects?.map((project) => ({ ...project })) || [
       { id: uid('project'), name: '', rate: initialRate, budget: '' },
@@ -218,6 +281,13 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
   const projectRows = React.useRef(new Map());
   const pendingProjectId = React.useRef(null);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const updateFormat = (key, value) => setForm((current) => ({
+    ...current,
+    invoiceFormat: { ...current.invoiceFormat, [key]: value },
+  }));
+  const [formatOpen, setFormatOpen] = React.useState(
+    () => clientInvoiceFormat(client).defaultTemplate !== 'standard',
+  );
   const updateProject = (id, key, value) => {
     setForm((current) => ({
       ...current,
@@ -247,6 +317,9 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
       ...form,
       name: form.name.trim(),
       terms: Number(form.terms),
+      invoiceFormat: Object.fromEntries(
+        Object.entries(form.invoiceFormat).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]),
+      ),
       projects: form.projects
         .filter((project) => project.name.trim())
         .map((project) => ({
@@ -311,6 +384,76 @@ export function ClientDialog({ client, clients, entries = [], defaultCurrency, d
       <Field label="Billing address">
         <Input multiline rows={2} value={form.address} onChange={(event) => update('address', event.target.value)} />
       </Field>
+      <section className="client-format">
+        <header className="client-format__head">
+          <div className="project-editor__heading">
+            <span className="label">Client invoice format</span>
+            <p>
+              For clients who need the two-column English / Ukrainian invoice.
+              Your own details and signature come from the billing profile in Settings.
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" icon={formatOpen ? 'ChevronUp' : 'ChevronDown'} onClick={() => setFormatOpen((open) => !open)}>
+            {formatOpen ? 'Hide' : 'Set up'}
+          </Button>
+        </header>
+        {formatOpen ? (
+          <div className="client-format__fields">
+            <Field label="Default format for new invoices">
+              <Select
+                value={form.invoiceFormat.defaultTemplate}
+                onChange={(event) => updateFormat('defaultTemplate', event.target.value)}
+                options={INVOICE_FORMAT_OPTIONS}
+              />
+            </Field>
+            <div className="form-grid form-grid--two">
+              <Field label="Represented by" optional hint="English, e.g. Jane Doe, CEO">
+                <Input value={form.invoiceFormat.representative} onChange={(event) => updateFormat('representative', event.target.value)} />
+              </Field>
+              <Field label="В особі" optional hint="Ukrainian, in the genitive case">
+                <Input lang="uk" value={form.invoiceFormat.representativeUk} onChange={(event) => updateFormat('representativeUk', event.target.value)} />
+              </Field>
+              <Field label="Services" hint="English; the period is added automatically">
+                <Input
+                  multiline
+                  rows={2}
+                  value={form.invoiceFormat.services}
+                  placeholder="Software development, testing, and consulting"
+                  onChange={(event) => updateFormat('services', event.target.value)}
+                />
+              </Field>
+              <Field label="Послуги" hint="Ukrainian wording of the same services">
+                <Input
+                  multiline
+                  rows={2}
+                  lang="uk"
+                  value={form.invoiceFormat.servicesUk}
+                  placeholder="Розробка програмного забезпечення, тестування та консалтинг"
+                  onChange={(event) => updateFormat('servicesUk', event.target.value)}
+                />
+              </Field>
+              <Field label="Basis" optional hint="English, e.g. Development Services Agreement dated …">
+                <Input multiline rows={2} value={form.invoiceFormat.agreement} onChange={(event) => updateFormat('agreement', event.target.value)} />
+              </Field>
+              <Field label="Підстава" optional hint="Ukrainian, e.g. Договір про надання послуг від …">
+                <Input multiline rows={2} lang="uk" value={form.invoiceFormat.agreementUk} onChange={(event) => updateFormat('agreementUk', event.target.value)} />
+              </Field>
+            </div>
+            <Field label="Client bank details" optional hint="One detail per line, e.g. Bank: …, SWIFT: …. Shown under the customer in both columns.">
+              <Input multiline rows={5} value={form.invoiceFormat.bankDetails} onChange={(event) => updateFormat('bankDetails', event.target.value)} />
+            </Field>
+            <Field label="Work line" optional hint="The single line that carries the tracked-time amount">
+              <Input
+                multiline
+                rows={2}
+                value={form.invoiceFormat.lineText}
+                placeholder={DEFAULT_BILINGUAL_LINE}
+                onChange={(event) => updateFormat('lineText', event.target.value)}
+              />
+            </Field>
+          </div>
+        ) : null}
+      </section>
       <div className="project-editor">
         <div className="project-editor__head">
           <div className="project-editor__heading">
@@ -403,6 +546,7 @@ export function InvoiceDialog({
   invoice,
   clients,
   entries,
+  invoices = [],
   settings,
   selectedIds = [],
   onClose,
@@ -444,6 +588,14 @@ export function InvoiceDialog({
   const [issued, setIssued] = React.useState(initialIssued);
   const [due, setDue] = React.useState(initialDue);
   const [showEntryDates, setShowEntryDates] = React.useState(invoice?.showEntryDates !== false);
+  const [template, setTemplate] = React.useState(
+    invoice?.template || clientInvoiceFormat(initialClient).defaultTemplate,
+  );
+  const [clientNumber, setClientNumber] = React.useState(
+    invoice?.clientNumber || nextClientInvoiceNumber(invoices.filter((item) => item.id !== invoice?.id), selectedClient),
+  );
+  const [servicePeriodStart, setServicePeriodStart] = React.useState(invoice?.servicePeriodStart || '');
+  const [servicePeriodEnd, setServicePeriodEnd] = React.useState(invoice?.servicePeriodEnd || '');
   const [error, setError] = React.useState('');
   const [taskQuery, setTaskQuery] = React.useState('');
   const [taskProjectFilter, setTaskProjectFilter] = React.useState('all');
@@ -530,6 +682,14 @@ export function InvoiceDialog({
       setError('The due date cannot be before the issue date.');
       return;
     }
+    if (Boolean(servicePeriodStart) !== Boolean(servicePeriodEnd)) {
+      setError('Set both service period dates, or leave both empty to use the tracked time.');
+      return;
+    }
+    if (servicePeriodStart && servicePeriodEnd < servicePeriodStart) {
+      setError('The service period cannot end before it starts.');
+      return;
+    }
     onSubmit({
       id: invoice?.id,
       clientId,
@@ -544,6 +704,10 @@ export function InvoiceDialog({
       issued,
       due,
       showEntryDates,
+      template,
+      clientNumber: clientNumber.trim(),
+      servicePeriodStart,
+      servicePeriodEnd,
     });
   };
 
@@ -584,6 +748,10 @@ export function InvoiceDialog({
                     nextDue.setDate(nextDue.getDate() + (nextClient?.terms ?? 14));
                     setDue(localDate(nextDue));
                   }
+                  if (!invoice) {
+                    setTemplate(clientInvoiceFormat(nextClient).defaultTemplate);
+                    setClientNumber(nextClientInvoiceNumber(invoices, event.target.value));
+                  }
                   setError('');
                 }}
                 options={clients.map((item) => ({ value: item.id, label: item.name }))}
@@ -622,6 +790,46 @@ export function InvoiceDialog({
                 }}
               />
             </Field>
+          </div>
+          <div className="form-grid form-grid--two">
+            <Field label="Service period from" optional hint="Leave both empty to use the dates of the selected time">
+              <Input
+                type="date"
+                value={servicePeriodStart}
+                onChange={(event) => {
+                  setServicePeriodStart(event.target.value);
+                  if (error) setError('');
+                }}
+              />
+            </Field>
+            <Field label="Service period to" optional>
+              <Input
+                type="date"
+                value={servicePeriodEnd}
+                onChange={(event) => {
+                  setServicePeriodEnd(event.target.value);
+                  if (error) setError('');
+                }}
+              />
+            </Field>
+          </div>
+          <div className="form-grid form-grid--two">
+            <Field label="Document format" hint="Either format can still be downloaded later">
+              <Select
+                value={template}
+                onChange={(event) => setTemplate(event.target.value)}
+                options={INVOICE_FORMAT_OPTIONS}
+              />
+            </Field>
+            {template !== 'standard' ? (
+              <Field label="Client invoice number" hint="Printed on the client format, e.g. 002">
+                <Input
+                  numeric
+                  value={clientNumber}
+                  onChange={(event) => setClientNumber(event.target.value)}
+                />
+              </Field>
+            ) : null}
           </div>
           <Checkbox
             checked={showEntryDates}

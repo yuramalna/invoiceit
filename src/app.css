@@ -1816,6 +1816,373 @@ textarea {
   width: 100%;
 }
 
+/* Entries: date range, selection summary, and combined totals */
+
+.filter-bar {
+  flex-wrap: wrap;
+}
+
+.filter-bar__dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-faint);
+}
+
+.filter-bar__dates .hrs-input {
+  width: 138px;
+}
+
+.selection-bar {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  color: var(--ink-700);
+  font-size: 12px;
+  background: var(--pine-50, var(--surface-sunken));
+  border: 1px solid var(--pine-200);
+  border-radius: var(--radius-md);
+}
+
+.selection-bar__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.selection-bar__summary strong {
+  color: var(--ink-900);
+  font-weight: var(--weight-medium);
+}
+
+.selection-bar__summary span {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--num-ls);
+}
+
+.selection-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.page-total--all {
+  margin-top: calc(var(--space-2) * -1);
+  background: transparent;
+}
+
+.pagination__pages {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pagination__number {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--space-1);
+  color: var(--ink-700);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--num-ls);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 5px);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.pagination__number:hover {
+  background: var(--surface-hover);
+}
+
+.pagination__number:focus-visible {
+  outline: 2px solid var(--pine-500);
+  outline-offset: 1px;
+}
+
+.pagination__number--current {
+  color: var(--ink-900);
+  font-weight: var(--weight-medium);
+  background: var(--surface-raised);
+  border-color: var(--ink-200);
+}
+
+.pagination__gap {
+  min-width: 18px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+/* The numbered pages replace the "Page x of y" text wherever they fit. */
+.pagination__page {
+  display: none;
+}
+
+.dialog-footer-note {
+  margin-right: auto;
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Client invoice format: setup fields */
+
+.client-format {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-rule);
+}
+
+.client-format__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.client-format__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.signature-field {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.signature-field__preview {
+  display: grid;
+  height: 104px;
+  place-items: center;
+  padding: var(--space-3);
+  color: var(--text-faint);
+  font-size: 12px;
+  background: #fff;
+  border: 1px dashed var(--ink-200);
+  border-radius: var(--radius-md);
+}
+
+.signature-field__preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.signature-field__body {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.signature-field__body strong {
+  color: var(--ink-900);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.signature-field__body p {
+  max-width: 56ch;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.document-download-option strong em {
+  margin-left: var(--space-2);
+  color: var(--pine-600);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: var(--weight-regular, 400);
+}
+
+.invoice-toolbar__format {
+  width: 132px;
+}
+
+.invoice-toolbar__format .hrs-select {
+  width: 100%;
+}
+
+/* Client invoice format: the document itself. It deliberately leaves the Hours
+   visual language and follows the plain bordered layout clients expect. */
+
+.bilingual-frame {
+  display: none;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--line-rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.bilingual-frame--visible {
+  display: block;
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.invoice-frame--alternate {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: none;
+}
+
+.invoice-frame--alternate .invoice-sheet {
+  display: none;
+}
+
+.bilingual-sheet {
+  container-type: inline-size;
+  padding: var(--space-6);
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10pt;
+  line-height: 1.3;
+  background: #fff;
+}
+
+.bilingual-sheet p {
+  margin: 0;
+}
+
+.bilingual-sheet strong {
+  font-weight: 700;
+}
+
+.bilingual-title {
+  margin-bottom: 14pt;
+  text-align: center;
+}
+
+.bilingual-line {
+  display: block;
+}
+
+.bilingual-mono {
+  overflow-wrap: anywhere;
+}
+
+.bilingual-missing {
+  color: #b42318;
+  font-weight: 400;
+}
+
+.bilingual-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.bilingual-table td,
+.bilingual-table th {
+  padding: 5pt 6pt;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+  border: 1pt solid #000;
+  overflow-wrap: break-word;
+}
+
+.bilingual-table--parties td {
+  width: 50%;
+}
+
+.bilingual-table--parties td > p + p {
+  margin-top: 10pt;
+}
+
+.bilingual-table--parties tr:nth-child(-n + 2) td {
+  padding-bottom: 14pt;
+}
+
+.bilingual-table--items {
+  margin-top: 14pt;
+}
+
+.bilingual-table--items th,
+.bilingual-table--items td {
+  padding-top: 7pt;
+  padding-bottom: 7pt;
+}
+
+.bilingual-items__index {
+  width: 34pt;
+}
+
+.bilingual-items__amount {
+  width: 48%;
+}
+
+.bilingual-table td.bilingual-items__amount {
+  text-align: right;
+}
+
+.bilingual-terms {
+  margin-top: 6pt;
+  padding: 0 14pt;
+  text-align: justify;
+}
+
+.bilingual-signature {
+  display: flex;
+  align-items: center;
+  gap: 24pt;
+  margin-top: 14pt;
+  padding: 0 14pt;
+  break-inside: avoid;
+}
+
+.bilingual-signature__image {
+  width: auto;
+  max-width: 190pt;
+  height: 62pt;
+  object-fit: contain;
+}
+
+@container (max-width: 420px) {
+  .bilingual-table--parties,
+  .bilingual-table--parties tbody,
+  .bilingual-table--parties tr,
+  .bilingual-table--parties td {
+    display: block;
+    width: 100%;
+  }
+
+  .bilingual-table--parties td + td {
+    border-top: 0;
+  }
+
+  .bilingual-table--parties tr + tr td:first-child {
+    border-top: 0;
+  }
+}
+
 @media (min-width: 761px) {
   .project-row__fields {
     grid-template-rows: auto auto;
@@ -2214,7 +2581,8 @@ textarea {
 
 }
 
-@media (max-width: 1480px) {
+/* The two-column invoice layout needs about 1560px; below that it stacks instead of overflowing. */
+@media (max-width: 1560px) {
   .invoice-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2222,6 +2590,9 @@ textarea {
   .invoice-preview {
     width: min(100%, 720px);
   }
+}
+
+@media (max-width: 1480px) {
 
   .dashboard-main > .hrs-timer {
     flex-wrap: wrap;
@@ -2559,6 +2930,34 @@ textarea {
     margin-left: auto;
   }
 
+  .pagination__pages {
+    display: none;
+  }
+
+  .pagination__page {
+    display: block;
+  }
+
+  .filter-bar__dates {
+    width: 100%;
+  }
+
+  .filter-bar__dates .hrs-input {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .selection-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .signature-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .invoice-list .filter-bar {
     justify-content: flex-start;
   }
@@ -2823,6 +3222,45 @@ textarea {
 
   body[data-print-document="invoice"] .time-report-frame {
     display: none;
+  }
+
+  /* The on-screen preview switch never decides what prints; the chosen document does. */
+  .invoice-frame--alternate .invoice-sheet {
+    display: flex;
+  }
+
+  .bilingual-frame,
+  .bilingual-frame--visible {
+    display: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  body[data-print-document="bilingual"] .invoice-frame {
+    display: none;
+  }
+
+  body[data-print-document="bilingual"] .bilingual-frame,
+  body[data-print-document="both"] .bilingual-frame {
+    display: block;
+  }
+
+  body[data-print-document="both"] .time-report-frame {
+    display: none;
+  }
+
+  body[data-print-document="both"] .bilingual-frame {
+    break-before: page;
+  }
+
+  .bilingual-sheet {
+    padding: 0;
+  }
+
+  .bilingual-table tr,
+  .bilingual-terms p {
+    break-inside: avoid;
   }
 
   .invoice-sheet {

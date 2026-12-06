@@ -10,6 +10,7 @@ import {
   PasswordDialog,
   ResetDialog,
 } from './dialogs.jsx';
+import { billingProfileSnapshot } from './invoiceFormats.js';
 import { useServerState } from './persistence.js';
 import {
   ClientsScreen,
@@ -21,6 +22,7 @@ import {
 } from './screens.jsx';
 import {
   additionalItemsSubtotal,
+  defaultEntryTarget,
   entryAmount,
   entrySeconds,
   formatDate,
@@ -28,6 +30,7 @@ import {
   formatMoney,
   getBillingProfile,
   getClient,
+  rememberEntryTarget,
   uid,
 } from './utils.js';
 
@@ -79,10 +82,6 @@ function initialView() {
     // Navigation still works when browser storage is unavailable.
   }
   return 'today';
-}
-
-function cloneData(value) {
-  return JSON.parse(JSON.stringify(value));
 }
 
 function TopBar({ title, meta, actions, onOpenMenu }) {
@@ -216,7 +215,9 @@ export default function App() {
     );
     setTimerDraft((current) => {
       if (projectKeys.includes(current.projectKey)) return current;
-      return { ...current, projectKey: projectKeys[0] || '' };
+      const target = defaultEntryTarget(clients);
+      const lastUsedKey = `${target.clientId}:${target.projectId}`;
+      return { ...current, projectKey: projectKeys.includes(lastUsedKey) ? lastUsedKey : projectKeys[0] || '' };
     });
   }, [clients]);
 
@@ -272,6 +273,7 @@ export default function App() {
       running: true,
     };
     setEntries((current) => [next, ...current]);
+    rememberEntryTarget(clientId, projectId);
     flash('Timer started');
   };
 
@@ -293,12 +295,12 @@ export default function App() {
     flash(`Timer resumed · ${entry.task}`);
   };
 
-  const saveEntry = (entry, { duplicated = false } = {}) => {
+  const saveEntry = (entry, { duplicated = false, keepOpen = false } = {}) => {
     const exists = entries.some((item) => item.id === entry.id);
     setEntries((current) => exists
       ? current.map((item) => item.id === entry.id ? entry : item)
       : [entry, ...current]);
-    setDialog(null);
+    if (!keepOpen) setDialog(null);
     const client = getClient(clients, entry.clientId);
     flash(`${duplicated ? 'Entry duplicated' : 'Entry saved'} · ${formatDecimalHours(entry.seconds)}h to ${client?.name}`);
   };
@@ -360,6 +362,10 @@ export default function App() {
     issued,
     due,
     showEntryDates,
+    template,
+    clientNumber,
+    servicePeriodStart,
+    servicePeriodEnd,
   }) => {
     const client = getClient(clients, clientId);
     const billingProfile = getBillingProfile(settings, billingProfileId);
@@ -379,13 +385,17 @@ export default function App() {
       issued,
       due,
       showEntryDates,
+      template,
+      clientNumber,
+      servicePeriodStart,
+      servicePeriodEnd,
       periodStart: [...pickedEntries].sort((a, b) => new Date(a.start) - new Date(b.start))[0]?.start || issued,
       periodEnd: [...pickedEntries].sort((a, b) => new Date(b.start) - new Date(a.start))[0]?.start || issued,
       status: 'draft',
       hours: pickedEntries.reduce((sum, entry) => sum + entrySeconds(entry), 0) / 3600,
       subtotal,
       billingProfileId: billingProfile?.id,
-      billingProfile: billingProfile ? cloneData(billingProfile) : null,
+      billingProfile: billingProfileSnapshot(billingProfile),
       taxRate: Number(billingProfile?.taxRate) || 0,
     };
     invoice.total = invoice.subtotal + ((invoice.subtotal * invoice.taxRate) / 100);
@@ -414,6 +424,10 @@ export default function App() {
     issued,
     due,
     showEntryDates,
+    template,
+    clientNumber,
+    servicePeriodStart,
+    servicePeriodEnd,
   }) => {
     const existing = invoices.find((invoice) => invoice.id === id);
     if (!existing || existing.status !== 'draft') return;
@@ -431,12 +445,16 @@ export default function App() {
       issued,
       due,
       showEntryDates,
+      template,
+      clientNumber,
+      servicePeriodStart,
+      servicePeriodEnd,
       periodStart: [...pickedEntries].sort((a, b) => new Date(a.start) - new Date(b.start))[0]?.start || issued,
       periodEnd: [...pickedEntries].sort((a, b) => new Date(b.start) - new Date(a.start))[0]?.start || issued,
       hours: pickedEntries.reduce((sum, entry) => sum + entrySeconds(entry), 0) / 3600,
       subtotal,
       billingProfileId: billingProfile?.id,
-      billingProfile: billingProfile ? cloneData(billingProfile) : null,
+      billingProfile: billingProfileSnapshot(billingProfile),
       taxRate,
       total: subtotal + ((subtotal * taxRate) / 100),
     };
@@ -591,7 +609,7 @@ export default function App() {
             <EntriesScreen
               clients={clients}
               entries={entries}
-              onAdd={(initialDate) => setDialog({ type: 'entry', entry: null, initialDate })}
+              onAdd={(initialDate, preferred) => setDialog({ type: 'entry', entry: null, initialDate, preferred })}
               onDuplicate={(entry) => setDialog({ type: 'entry', entry, duplicate: true })}
               onEdit={(entry) => setDialog({ type: 'entry', entry })}
               onDelete={deleteEntry}
@@ -646,6 +664,7 @@ export default function App() {
           entry={dialog.entry}
           duplicate={dialog.duplicate}
           initialDate={dialog.initialDate}
+          preferred={dialog.preferred}
           clients={clients}
           entries={entries}
           defaultBillable={settings.defaultBillable}
@@ -668,6 +687,7 @@ export default function App() {
         <InvoiceDialog
           clients={clients}
           entries={entries}
+          invoices={invoices}
           settings={settings}
           invoice={dialog.invoice}
           selectedIds={dialog.selectedIds}
