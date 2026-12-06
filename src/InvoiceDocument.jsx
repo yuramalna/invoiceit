@@ -65,8 +65,11 @@ export default function InvoiceDocument({
   onPreviewFormat,
 }) {
   const client = getClient(clients, invoice.clientId) || clients[0];
+  // Lines read in work-date order, whatever order the entries were logged in.
   const invoiceEntries = invoice.entryIds?.length
-    ? entries.filter((entry) => invoice.entryIds.includes(entry.id))
+    ? entries
+      .filter((entry) => invoice.entryIds.includes(entry.id))
+      .sort((a, b) => new Date(a.start) - new Date(b.start))
     : [];
   const additionalItems = invoice.additionalItems || [];
   const timeLines = invoiceEntries.map((entry) => {
